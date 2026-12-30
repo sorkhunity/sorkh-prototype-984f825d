@@ -144,19 +144,5 @@ export const INITIAL_USERS: VahajUser[] = [
   }
 ];
 
-export const INITIAL_CONTENT: VahajContentItem[] = [
-  {
-    id: 'cnt_1',
-    kind: 'text',
-    title: 'راهنمای عکاسی با موبایل برای طلافروشان',
-    body: 'چگونه با نور طبیعی و تمیز کردن طلا قبل از عکس‌برداری بهترین ورودی را برای هوش مصنوعی وهج آماده کنیم تا بالاترین کیفیت خروجی آتلیه‌ای حاصل شود.',
-    status: 'published'
-  },
-  {
-    id: 'cnt_2',
-    kind: 'text',
-    title: 'افزایش ۳ برابری فروش اینستاگرام با ریلزهای هوشمند',
-    body: 'الگوریتم اینستاگرام ویدیوهای کوتاه ریلز را به مخاطبان بیشتری پیشنهاد می‌کند. استودیوی ریلز وهج به طور خودکار ویدیوهای چرخان سه بعدی از طلا با موزیک ترند می‌سازد.',
-    status: 'published'
-  }
-];
+export const initialProducts = INITIAL_PRODUCTS;
+export const initialCalendarEvents = INITIAL_CALENDAR;
