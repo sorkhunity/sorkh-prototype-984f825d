@@ -3,7 +3,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, Camera, Image as ImageIcon, Calendar as CalendarIcon, 
   CreditCard, HelpCircle, Phone, ArrowLeft, CheckCircle2, 
-  Star, Shield, User, LogOut, Menu, X, Sliders, ChevronRight, Play, Award, Zap, Instagram
+  Star, Shield, User, LogOut, Menu, X, Sliders, ChevronRight, Play, Award, Zap,
+  Instagram
 } from 'lucide-react';
 import { VahajProduct, VahajCalendarEvent, VahajUser } from './types';
 import { initialProducts, initialCalendarEvents } from './data/mockData';
