@@ -1,3 +1,4 @@
+import OrganizationServices from "./OrganizationServices";
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Image, Calendar, Tag, CreditCard, HelpCircle, Shield, User, Menu, X, LogOut, CheckCircle2, ChevronDown, Lock } from 'lucide-react';
 import { VahajUser } from '../types';
@@ -11,7 +12,7 @@ interface HeaderProps {
   onLogout: () => void;
 }
 
-export function Header({ currentTab, setCurrentTab, currentUser = {}, onOpenAuth, onOpenAdmin, onLogout }: HeaderProps) {
+export function Header({ currentTab, setCurrentTab, currentUser, onOpenAuth, onOpenAdmin, onLogout }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
@@ -206,6 +207,7 @@ export function Header({ currentTab, setCurrentTab, currentUser = {}, onOpenAuth
           </div>
         </div>
       )}
-    </header>
+    <OrganizationServices business={"پلتفرم تولید محتوای تبلیغاتی برای گالری‌های طلا و جواهر"} />
+</header>
   );
 }

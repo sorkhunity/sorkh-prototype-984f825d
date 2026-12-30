@@ -129,8 +129,8 @@ export default function App() {
       {/* Header */}
       <Header 
         currentTab={currentTab} 
-        onTabChange={handleTabChange} 
-        user={user} 
+        setCurrentTab={handleTabChange} 
+        currentUser={user} 
         onUserChange={setUser} 
         showToast={showToast} 
       />
@@ -896,7 +896,7 @@ export default function App() {
       </main>
 
       {/* Footer */}
-      <Footer onTabChange={handleTabChange} />
+      <Footer setCurrentTab={handleTabChange} />
     <SorkhAccountCenter login={true} admin={true} />
 </div>
   );
