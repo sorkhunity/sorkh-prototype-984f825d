@@ -1,580 +1,449 @@
-import SorkhAccountCenter from "./components/SorkhAccountCenter";
+import { auth } from "./lib/db";
 import React, { useState, useEffect } from 'react';
-import { Header } from './components/Header';
+import { 
+  Sparkles, Camera, Image as ImageIcon, Calendar as CalendarIcon, 
+  CreditCard, HelpCircle, Phone, ArrowLeft, CheckCircle2, 
+  Star, Shield, User, LogOut, Menu, X, Sliders, ChevronRight, Play, Award, Zap
+} from 'lucide-react';
+import { VahajProduct, VahajCalendarEvent, VahajUser } from './types';
+import { initialProducts, initialCalendarEvents } from './data/mockData';
+import { PricingPage } from './pages/PricingPage';
 import { Footer } from './components/Footer';
-import { INITIAL_PRODUCTS, INITIAL_CALENDAR, INITIAL_SUBSCRIPTIONS } from './data/mockData';
-import { VahajProduct, VahajCalendarEvent, VahajSubscription, VahajUser } from './types';
-import { Sparkles, Camera, Video, Calendar, Tag, Shield, CheckCircle, ArrowRight, Upload, Play, Copy, Check, Download, Layers, Crown, HelpCircle, Phone, Mail, MapPin } from 'lucide-react';
+import { OrganizationServices } from './components/OrganizationServices';
+import { OrganizationRequestPanel } from './components/OrganizationRequestPanel';
+import { SorkhAccountCenter } from './components/SorkhAccountCenter';
 
-export default function App() {
-  const [currentTab, setCurrentTab] = useState<'studio' | 'gallery' | 'calendar' | 'pricing' | 'support' | 'admin'>('studio');
-  const [user, setUser] = useState<VahajUser | null>(null);
-  const [products, setProducts] = useState<VahajProduct[]>([]);
-  const [calendarEvents, setCalendarEvents] = useState<VahajCalendarEvent[]>([]);
-  const [subscriptions, setSubscriptions] = useState<VahajSubscription[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
+export function App() {
+  const [currentTab, setCurrentTab] = useState<string>('home');
+  const [currentUser, setCurrentUser] = useState<VahajUser | null>(null);
+  const [authOpen, setAuthOpen] = useState<boolean>(false);
+  const [adminOpen, setAdminOpen] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  
+  // Before/After slider state for gold jewelry
+  const [sliderPosition, setSliderPosition] = useState<number>(50);
 
-  // AI Studio state
-  const [selectedPresetId, setSelectedPresetId] = useState<string>('p1');
-  const [customImage, setCustomImage] = useState<string | null>(null);
-  const [selectedStyle, setSelectedStyle] = useState<string>('مخمل سیاه لوکس با نورپردازی آتلیه‌ای');
-  const [selectedModel, setSelectedModel] = useState<string>('مدل حرفه‌ای دست (زنانه)');
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
-  const [generatedResult, setGeneratedResult] = useState<VahajProduct | null>(null);
-
-  // Gallery copy state
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  // States for products, calendar, etc.
+  const [products, setProducts] = useState<VahajProduct[]>(initialProducts);
+  const [calendarEvents, setCalendarEvents] = useState<VahajCalendarEvent[]>(initialCalendarEvents);
+  const [loading, setLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    // Load from localStorage or mock
-    const savedProd = localStorage.getItem('vahaj_products');
-    if (savedProd) {
-      try { setProducts(JSON.parse(savedProd)); } catch(e) { setProducts(INITIAL_PRODUCTS); }
-    } else {
-      setProducts(INITIAL_PRODUCTS);
-      localStorage.setItem('vahaj_products', JSON.stringify(INITIAL_PRODUCTS));
-    }
-
-    const savedCal = localStorage.getItem('vahaj_calendar');
-    if (savedCal) {
-      try { setCalendarEvents(JSON.parse(savedCal)); } catch(e) { setCalendarEvents(INITIAL_CALENDAR); }
-    } else {
-      setCalendarEvents(INITIAL_CALENDAR);
-      localStorage.setItem('vahaj_calendar', JSON.stringify(INITIAL_CALENDAR));
-    }
-
-    const savedSubs = localStorage.getItem('vahaj_subscriptions');
-    if (savedSubs) {
-      try { setSubscriptions(JSON.parse(savedSubs)); } catch(e) { setSubscriptions(INITIAL_SUBSCRIPTIONS); }
-    } else {
-      setSubscriptions(INITIAL_SUBSCRIPTIONS);
-      localStorage.setItem('vahaj_subscriptions', JSON.stringify(INITIAL_SUBSCRIPTIONS));
-    }
-
-    const savedUser = localStorage.getItem('vahaj_current_user');
-    if (savedUser) {
-      try { setUser(JSON.parse(savedUser)); } catch(e) {}
-    }
-
-    // Hash router listener
-    const handleHash = () => {
-      const hash = window.location.hash.replace('#/', '');
-      if (['studio', 'gallery', 'calendar', 'pricing', 'support', 'admin'].includes(hash)) {
-        setCurrentTab(hash as any);
-      }
-    };
-    window.addEventListener('hashchange', handleHash);
-    if (window.location.hash) {
-      handleHash();
-    }
-    return () => window.removeEventListener('hashchange', handleHash);
+    checkAuth();
   }, []);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+  const checkAuth = async () => {
+    try {
+      const me = await auth.me();
+      if (me && me.user) {
+        setCurrentUser({
+          id: me.actorId || me.user.id,
+          name: me.user.name,
+          email: me.user.email,
+          role: me.role || 'member',
+          status: me.user.status || 'active',
+          profile: me.user.profile || {},
+        });
+      } else {
+        setCurrentUser(null);
+      }
+    } catch (e) {
+      setCurrentUser(null);
+    }
   };
 
-  const handleTabChange = (tab: string) => {
-    setCurrentTab(tab as any);
-    window.location.hash = `#/${tab}`;
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleLogout = async () => {
+    try {
+      await auth.logout();
+      setCurrentUser(null);
+      setAdminOpen(false);
+    } catch (e) {
+      console.error(e);
+    }
   };
 
-  // AI Studio Generation handler
-  const handleGenerate = () => {
-    setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      const activePreset = products.find(p => p.id === selectedPresetId) || products[0];
-      const newGen: VahajProduct = {
-        id: 'gen_' + Date.now(),
-        title: customImage ? 'انگشتر و طلا سفارشی آپلودی' : activePreset.title + ' (ویرایش آتلیه‌ای وهج)',
-        carat: activePreset.carat,
-        color: activePreset.color,
-        rawImageUrl: customImage || activePreset.rawImageUrl,
-        studioImageUrl: activePreset.studioImageUrl,
-        reelUrl: activePreset.reelUrl,
-        caption: `✨ شاهکار جدید گالری وهج\nطراحی خیره‌کننده با عیار استاندارد و درخشش بی‌نظیر. مناسب خاص‌پسندان و سرمایه‌گذاری امن.\n\nقیمت روز و مشاوره خرید تخصصی دایرکت 📩\nارسال امن به سراسر کشور ✈️`,
-        hashtags: ['#طلا_لوکس', '#جواهرات_خاص', '#وهج_استودیو', '#انگشتر_طلا', '#خرید_طلا', '#طلافروشی'],
-        created_at: new Date().toISOString()
-      };
-
-      const updated = [newGen, ...products];
-      setProducts(updated);
-      localStorage.setItem('vahaj_products', JSON.stringify(updated));
-      setGeneratedResult(newGen);
-      showToast('خروجی آتلیه‌ای و ویدیو ریلز با موفقیت تولید شد!');
-    }, 2200);
-  };
-
-  const handleCopyCaption = (id: string, text: string, hashtags: string[]) => {
-    const full = `${text}\n\n${hashtags.join(' ')}`;
-    navigator.clipboard.writeText(full);
-    setCopiedId(id);
-    showToast('کپشن و هشتگ‌ها با موفقیت کپی شدند!');
-    setTimeout(() => setCopiedId(null), 2000);
+  const handlePurchasePlan = async (planId: string, planName: string, amount: number) => {
+    try {
+      await auth.purchasePlan({
+        planId,
+        planName,
+        amount,
+        currency: 'IRT'
+      });
+      alert('درخواست خرید پلن ثبت شد و در انتظار تأیید مدیر است.');
+      await checkAuth();
+    } catch (e: any) {
+      alert(e?.message || 'خطا در ثبت درخواست خرید');
+    }
   };
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#1A1A1A] text-[#F9F6F0] selection:bg-[#D4AF37] selection:text-[#1A1A1A]" dir="rtl">
-      {/* Toast notification */}
-      {toast && (
-        <div className="fixed bottom-6 start-6 z-50 flex items-center gap-3 rounded-xl bg-[#D4AF37] px-5 py-3 text-[#1A1A1A] shadow-2xl transition-all font-medium">
-          <CheckCircle className="w-5 h-5 text-[#1A1A1A]" />
-          <span>{toast}</span>
+    <div className="min-h-dvh bg-[#0F1B2D] text-[#FAF7F0] font-sans antialiased flex flex-col justify-between selection:bg-[#C9A24B] selection:text-[#0F1B2D]" dir="rtl">
+      
+      {/* HEADER */}
+      <header className="sticky top-0 z-50 bg-[#1A2A42]/90 backdrop-blur-md border-b border-[#C9A24B]/20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
+          
+          {/* Brand Logo */}
+          <button 
+            onClick={() => setCurrentTab('home')} 
+            className="flex items-center gap-3 group focus:outline-none"
+          >
+            <div className="w-11 h-11 rounded-xl bg-[#C9A24B] flex items-center justify-center text-[#0F1B2D] font-bold text-2xl font-serif shadow-lg group-hover:scale-105 transition-transform">
+              و
+            </div>
+            <div className="flex flex-col text-start">
+              <span className="text-2xl font-black text-[#FAF7F0] font-serif tracking-wide">وَهَج</span>
+              <span className="text-[10px] text-[#C5CCD8] tracking-widest font-medium">استودیوی هوش مصنوعی طلا</span>
+            </div>
+          </button>
+
+          {/* Single-row Desktop Navigation */}
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-[#FAF7F0]">
+            <button 
+              onClick={() => setCurrentTab('gallery')} 
+              className={`hover:text-[#C9A24B] transition-colors ${currentTab === 'gallery' ? 'text-[#C9A24B] font-bold underline underline-offset-8' : ''}`}
+            >
+              نمونه‌ها
+            </button>
+            <button 
+              onClick={() => setCurrentTab('pricing')} 
+              className={`hover:text-[#C9A24B] transition-colors ${currentTab === 'pricing' ? 'text-[#C9A24B] font-bold underline underline-offset-8' : ''}`}
+            >
+              تعرفه‌ها
+            </button>
+            <button 
+              onClick={() => setCurrentTab('organizations')} 
+              className={`hover:text-[#C9A24B] transition-colors ${currentTab === 'organizations' ? 'text-[#C9A24B] font-bold underline underline-offset-8' : ''}`}
+            >
+              خدمات سازمان‌ها
+            </button>
+            <button 
+              onClick={() => setCurrentTab('support')} 
+              className={`hover:text-[#C9A24B] transition-colors ${currentTab === 'support' ? 'text-[#C9A24B] font-bold underline underline-offset-8' : ''}`}
+            >
+              پشتیبانی
+            </button>
+          </nav>
+
+          {/* Header Action Buttons */}
+          <div className="hidden md:flex items-center gap-4">
+            {currentUser ? (
+              <div className="flex items-center gap-3 bg-[#0F1B2D]/80 border border-[#C9A24B]/30 px-4 py-2 rounded-xl">
+                <div className="w-8 h-8 rounded-full bg-[#C9A24B]/20 text-[#0F1B2D] flex items-center justify-center font-bold">
+                  {currentUser.name.charAt(0)}
+                </div>
+                <div className="flex flex-col text-start">
+                  <span className="text-xs font-bold text-[#FAF7F0]">{currentUser.name}</span>
+                  <span className="text-[10px] text-[#C5CCD8]">{currentUser.role === 'owner' ? 'مدیر ارشد' : 'عضو گالری'}</span>
+                </div>
+                <button 
+                  onClick={handleLogout}
+                  title="خروج"
+                  className="ms-2 p-1.5 rounded-lg text-[#C9A24B] hover:bg-[#C9A24B]/10 transition-colors"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <button 
+                onClick={() => setAuthOpen(true)}
+                className="px-5 py-2.5 rounded-xl bg-[#C9A24B] text-[#0F1B2D] font-bold text-xs shadow-md hover:bg-[#FAF7F0] transition-all"
+              >
+                ورود / ثبت‌نام
+              </button>
+            )}
+          </div>
+
+          {/* Mobile Menu Button */}
+          <div className="flex md:hidden items-center gap-2">
+            <button 
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              aria-label="منو"
+              className="p-2 rounded-lg bg-[#0F1B2D] border border-[#C9A24B]/30 text-[#C9A24B]"
+            >
+              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            </button>
+          </div>
+
         </div>
-      )}
 
-      {/* Header */}
-      <Header 
-        currentTab={currentTab} 
-        setCurrentTab={handleTabChange}
-        currentUser={user}
-        onOpenAuth={() => {
-          // Trigger SorkhAccountCenter or Auth modal
-          const authBtn = document.getElementById('sorkh-auth-trigger');
-          if (authBtn) authBtn.click();
-          else showToast('جهت ورود، روی پروفایل یا ورود بالای صفحه کلیک کنید.');
-        }}
-        onOpenAdmin={() => handleTabChange('admin')}
-        onLogout={() => {
-          setUser(null);
-          localStorage.removeItem('vahaj_current_user');
-          showToast('از حساب کاربری خارج شدید.');
-        }}
-      />
+        {/* Mobile Dropdown Menu */}
+        {mobileMenuOpen && (
+          <div className="md:hidden bg-[#1A2A42] border-b border-[#C9A24B]/20 px-6 py-6 space-y-4 animate-in slide-in-from-top duration-200">
+            <nav className="flex flex-col space-y-3 text-sm font-medium text-[#FAF7F0]">
+              <button 
+                onClick={() => { setCurrentTab('gallery'); setMobileMenuOpen(false); }}
+                className="text-start py-2 border-b border-[#FAF7F0]/10 hover:text-[#C9A24B]"
+              >
+                نمونه‌ها
+              </button>
+              <button 
+                onClick={() => { setCurrentTab('pricing'); setMobileMenuOpen(false); }}
+                className="text-start py-2 border-b border-[#FAF7F0]/10 hover:text-[#C9A24B]"
+              >
+                تعرفه‌ها
+              </button>
+              <button 
+                onClick={() => { setCurrentTab('organizations'); setMobileMenuOpen(false); }}
+                className="text-start py-2 border-b border-[#FAF7F0]/10 hover:text-[#C9A24B]"
+              >
+                خدمات سازمان‌ها
+              </button>
+              <button 
+                onClick={() => { setCurrentTab('support'); setMobileMenuOpen(false); }}
+                className="text-start py-2 border-b border-[#FAF7F0]/10 hover:text-[#C9A24B]"
+              >
+                پشتیبانی
+              </button>
+            </nav>
 
-      {/* Main Content Area */}
-      <main className="flex-1">
-        {currentTab === 'studio' && (
-          <div className="space-y-16 pb-20">
-            {/* Hero Section */}
-            <section className="relative overflow-hidden pt-12 pb-20 border-b border-[#D4AF37]/20">
-              <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#D4AF37_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-                <div className="grid lg:grid-cols-12 gap-12 items-center">
-                  <div className="lg:col-span-7 space-y-6 text-start">
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/30 text-[#1A1A1A] text-xs font-semibold">
-                      <Sparkles className="w-4 h-4" />
-                      پلتفرم تخصصی هوش مصنوعی طلا و جواهر
-                    </div>
-                    <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-[#F9F6F0] leading-[1.2]">
-                      تحول فروش طلا با <span className="text-[#D4AF37]">استودیو هوش مصنوعی وهج</span>
-                    </h1>
-                    <p className="text-lg text-[#F9F6F0]/80 leading-relaxed max-w-2xl">
-                      تولید عکس‌های آتلیه‌ای خیره‌کننده، ریلزهای اینستاگرامی و کپشن‌های هوشمند در چند ثانیه. بدون نیاز به عکاس، تجهیزات گران‌قیمت یا تیم مارکتینگ؛ با ۹۰ درصد کاهش هزینه.
-                    </p>
-                    <div className="flex flex-wrap gap-4 pt-2">
-                      <button 
-                        onClick={() => {
-                          const el = document.getElementById('studio-generator');
-                          el?.scrollIntoView({ behavior: 'smooth' });
-                        }}
-                        className="px-8 py-4 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold shadow-lg shadow-[#D4AF37]/20 hover:bg-[#D4AF37] transition-all flex items-center gap-3"
-                      >
-                        <Sparkles className="w-5 h-5" />
-                        شروع تولید رایگان محتوا
-                      </button>
-                      <button 
-                        onClick={() => handleTabChange('gallery')}
-                        className="px-6 py-4 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 text-[#F9F6F0] hover:bg-[#1A1A1A] transition-all flex items-center gap-2"
-                      >
-                        <Camera className="w-5 h-5 text-[#D4AF37]" />
-                        مشاهده نمونه گالری‌ها
-                      </button>
-                    </div>
+            <div className="pt-4 flex flex-col gap-3">
+              <button 
+                onClick={() => { setAdminOpen(true); setMobileMenuOpen(false); }}
+                className="w-full py-2.5 rounded-xl bg-[#0F1B2D] border border-[#C9A24B]/30 text-[#C9A24B] font-bold text-xs text-center"
+              >
+                پنل مدیریت
+              </button>
 
-                    <div className="grid grid-cols-3 gap-6 pt-6 border-t border-[#D4AF37]/20">
-                      <div>
-                        <div className="text-2xl font-bold text-[#D4AF37]">۹۰٪</div>
-                        <div className="text-xs text-[#F9F6F0]/70 mt-1">کاهش هزینه‌های عکاسی</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-[#D4AF37]">۱۰ ثانیه</div>
-                        <div className="text-xs text-[#F9F6F0]/70 mt-1">سرعت ساخت عکس و ریلز</div>
-                      </div>
-                      <div>
-                        <div className="text-2xl font-bold text-[#D4AF37]">۳.۸ برابر</div>
-                        <div className="text-xs text-[#F9F6F0]/70 mt-1">افزایش نرخ تعامل اینستاگرام</div>
-                      </div>
-                    </div>
+              {currentUser ? (
+                <div className="flex items-center justify-between bg-[#0F1B2D] p-3 rounded-xl border border-[#C9A24B]/30">
+                  <span className="text-xs font-bold text-[#FAF7F0]">{currentUser.name}</span>
+                  <button onClick={handleLogout} className="text-xs text-[#C9A24B] font-bold">خروج</button>
+                </div>
+              ) : (
+                <button 
+                  onClick={() => { setAuthOpen(true); setMobileMenuOpen(false); }}
+                  className="w-full py-3 rounded-xl bg-[#C9A24B] text-[#FFFFFF] font-bold text-xs text-center shadow-md"
+                >
+                  ورود / ثبت‌نام
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* MAIN CONTENT AREA */}
+      <main className="flex-grow">
+        {currentTab === 'home' && (
+          <div className="space-y-20 pb-20">
+            
+            {/* HERO SECTION */}
+            <section className="relative overflow-hidden pt-16 pb-20 bg-gradient-to-b from-[#1A2A42] to-[#0F1B2D] border-b border-[#C9A24B]/20">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+                
+                <div className="lg:col-span-6 space-y-6 text-start">
+                  <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#0F1B2D] border border-[#C9A24B]/40 text-[#C9A24B] text-xs font-bold shadow-sm">
+                    <Sparkles className="w-4 h-4 text-[#C9A24B]" />
+                    استودیوی تخصصی هوش مصنوعی طلا و جواهر
+                  </span>
+                  
+                  <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-[#FAF7F0] font-serif leading-tight">
+                    تبدیل عکس ساده طلا به <span className="text-[#C9A24B]">محتوای لوکس اینستاگرام</span>
+                  </h1>
+                  
+                  <p className="text-base sm:text-lg text-[#C5CCD8] leading-relaxed font-normal">
+                    بدون نیاز به عکاس، آتلیه گران‌قیمت یا تجهیزات حرفه‌ای؛ عکس موبایلی طلا و جواهر خود را در چند ثانیه به ریلز و پست‌های خیره‌کننده تبدیل کنید.
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-4">
+                    <button 
+                      onClick={() => currentUser ? setCurrentTab('studio') : setAuthOpen(true)}
+                      className="px-8 py-4 rounded-xl bg-[#C9A24B] text-[#0F1B2D] font-black text-sm sm:text-base shadow-xl hover:bg-[#FAF7F0] transition-all flex items-center justify-center gap-2 group"
+                    >
+                      <Sparkles className="w-5 h-5" />
+                      شروع رایگان تولید محتوا
+                      <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+                    </button>
+
+                    <button 
+                      onClick={() => setCurrentTab('gallery')}
+                      className="px-8 py-4 rounded-xl bg-transparent text-[#FAF7F0] border-2 border-[#C9A24B] font-bold text-sm sm:text-base hover:bg-[#C9A24B]/10 transition-all flex items-center justify-center gap-2"
+                    >
+                      <ImageIcon className="w-5 h-5 text-[#C9A24B]" />
+                      مشاهده نمونه‌ها
+                    </button>
                   </div>
 
-                  <div className="lg:col-span-5 relative">
-                    <div className="relative rounded-2xl overflow-hidden border-2 border-[#D4AF37]/40 shadow-2xl bg-[#1A1A1A] group">
-                      <img 
-                        src="/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg" 
-                        alt="استودیو طلا و جواهر وهج"
-                        className="w-full h-[420px] object-cover group-hover:scale-105 transition-transform duration-700"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#1A1A1A] via-transparent to-transparent opacity-80" />
-                      <div className="absolute bottom-6 start-6 end-6 p-4 rounded-xl bg-[#1A1A1A]/90 backdrop-blur-md border border-[#D4AF37]/30">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-xs font-semibold text-[#D4AF37]">نمونه خروجی آتلیه هوشمند</span>
-                          <span className="text-xs text-[#F9F6F0]/60">عیار ۱۸ • رزگلد</span>
-                        </div>
-                        <p className="text-sm font-medium text-[#F9F6F0]">نیم‌ست عروس مدل الگانس با درخشش طبیعی</p>
-                      </div>
+                  <div className="pt-6 flex items-center gap-6 text-xs text-[#C5CCD8]">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#C9A24B]" />
+                      <span>بدون نیاز به کارت اعتباری</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#C9A24B]" />
+                      <span>خروجی استاندارد اینستاگرام</span>
                     </div>
                   </div>
                 </div>
+
+                {/* BEFORE / AFTER GOLD SLIDER COMPONENT */}
+                <div className="lg:col-span-6 flex justify-center">
+                  <div className="relative w-full max-w-lg aspect-[4/3] rounded-2xl overflow-hidden border-2 border-[#C9A24B]/40 shadow-2xl bg-[#0F1B2D] select-none">
+                    
+                    {/* After (Studio AI Gold Image) */}
+                    <img 
+                      src="/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg" 
+                      alt="عکس تبلیغاتی طلا با هوش مصنوعی وهج" 
+                      className="absolute inset-0 w-full h-full object-cover filter brightness-110 contrast-110"
+                    />
+                    <div className="absolute top-4 right-4 bg-[#C9A24B] text-[#0F1B2D] px-3 py-1 rounded-lg text-xs font-bold shadow-md">
+                      خروجی استودیوی هوش مصنوعی وهج
+                    </div>
+
+                    {/* Before (Simple Mobile Photo) - clipped by sliderPosition */}
+                    <div 
+                      className="absolute inset-y-0 right-0 overflow-hidden border-l-2 border-[#C9A24B]"
+                      style={{ width: `${100 - sliderPosition}%` }}
+                    >
+                      <img 
+                        src="/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg" 
+                        alt="عکس ساده موبایل" 
+                        className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-75 brightness-75 max-w-none"
+                        style={{ width: '100%', height: '100%' }}
+                      />
+                      <div className="absolute top-4 left-4 bg-[#0F1B2D]/80 text-[#FAF7F0] px-3 py-1 rounded-lg text-xs font-bold backdrop-blur-sm border border-[#C9A24B]/30">
+                        عکس ساده موبایل اولیه
+                      </div>
+                    </div>
+
+                    {/* Slider Input / Handle */}
+                    <input 
+                      type="range" 
+                      min="0" 
+                      max="100" 
+                      value={sliderPosition} 
+                      onChange={(e) => setSliderPosition(Number(e.target.value))}
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize z-30"
+                    />
+
+                    <div 
+                      className="absolute inset-y-0 pointer-events-none z-20 flex items-center justify-center"
+                      style={{ right: `${sliderPosition}%` }}
+                    >
+                      <div className="w-10 h-10 rounded-full bg-[#C9A24B] text-[#0F1B2D] shadow-xl flex items-center justify-center font-bold text-xs border-2 border-[#FAF7F0]">
+                        <Sliders className="w-5 h-5" />
+                      </div>
+                    </div>
+
+                    <div className="absolute bottom-3 inset-x-4 text-center bg-[#0F1B2D]/80 backdrop-blur-sm py-1.5 rounded-lg border border-[#C9A24B]/20 text-[11px] text-[#FAF7F0]">
+                      برای مقایسه عکس ساده و خروجی آتلیه‌ای، دکمه وسط را بکشید ⟷
+                    </div>
+
+                  </div>
+                </div>
+
               </div>
             </section>
 
-            {/* AI Studio Generator Section */}
-            <section id="studio-generator" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-              <div className="text-center max-w-3xl mx-auto mb-12">
-                <span className="text-[#D4AF37] text-xs font-bold uppercase tracking-wider">استودیو زنده وهج</span>
-                <h2 className="text-3xl font-bold mt-2 text-[#F9F6F0]">تولید آتلیه‌ای عکس و ریلز طلا با ۳ کلیک</h2>
-                <p className="text-[#F9F6F0]/70 mt-3 text-sm">
-                  عکس موبایلی خام خود را بارگذاری کنید یا از محصولات آماده گالری انتخاب کنید تا هوش مصنوعی وهج آن را به یک شاهکار آتلیه‌ای تبدیل کند.
+            {/* THREE STEPS PROCESS SECTION (Replacing statistics) */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+              <div className="text-center max-w-2xl mx-auto space-y-3">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1A2A42] border border-[#C9A24B]/30 text-[#C9A24B] text-xs font-bold">
+                  <Award className="w-3.5 h-3.5" />
+                  فرایند ساده و هوشمند
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#FAF7F0] font-serif">
+                  تولید محتوای طلا در سه گام سریع
+                </h2>
+                <p className="text-sm text-[#C5CCD8]">
+                  بدون نیاز به دانش گرافیکی یا عکاسی، گالری خود را به ابزار پیشرفته هوش مصنوعی مجهز کنید.
                 </p>
               </div>
 
-              <div className="grid lg:grid-cols-12 gap-8 items-start">
-                {/* Control Panel */}
-                <div className="lg:col-span-6 bg-[#1A1A1A]/90 rounded-2xl p-6 sm:p-8 border border-[#D4AF37]/30 shadow-xl space-y-6">
-                  <div className="flex items-center justify-between pb-4 border-b border-[#D4AF37]/20">
-                    <h3 className="text-lg font-bold text-[#F9F6F0] flex items-center gap-2">
-                      <Sparkles className="w-5 h-5 text-[#D4AF37]" />
-                      تنظیمات استودیوی هوشمند
-                    </h3>
-                    <span className="text-xs px-2.5 py-1 rounded-full bg-[#D4AF37]/20 text-[#1A1A1A] font-semibold">آماده پردازش</span>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                
+                {/* Step 1 */}
+                <div className="bg-[#1A2A42] border border-[#C9A24B]/30 rounded-2xl p-8 space-y-4 relative group hover:border-[#C9A24B] transition-all">
+                  <div className="w-12 h-12 rounded-xl bg-[#C9A24B]/20 text-[#0F1B2D] flex items-center justify-center font-black text-xl font-serif border border-[#C9A24B]/40">
+                    ۰۱
                   </div>
-
-                  {/* Step 1: Source Photo */}
-                  <div className="space-y-3">
-                    <label className="block text-sm font-medium text-[#F9F6F0]">۱. انتخاب عکس خام طلا (یا محصول نمونه)</label>
-                    <div className="grid grid-cols-3 gap-3">
-                      {products.slice(0, 3).map((prod) => (
-                        <button
-                          key={prod.id}
-                          onClick={() => {
-                            setSelectedPresetId(prod.id);
-                            setCustomImage(null);
-                          }}
-                          className={`relative rounded-xl overflow-hidden border-2 transition-all aspect-square ${selectedPresetId === prod.id && !customImage ? 'border-[#D4AF37] scale-105 shadow-md' : 'border-[#1A1A1A] opacity-70 hover:opacity-100'}`}
-                        >
-                          <img src={prod.rawImageUrl} alt={prod.title} className="w-full h-full object-cover" />
-                          <div className="absolute inset-x-0 bottom-0 bg-[#1A1A1A]/80 p-1 text-[10px] text-center text-[#F9F6F0] truncate">
-                            {prod.title}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="pt-2">
-                      <label className="flex items-center justify-center gap-2 w-full py-3 px-4 rounded-xl border border-dashed border-[#D4AF37]/50 hover:bg-[#D4AF37]/10 cursor-pointer text-sm text-[#F9F6F0] transition-all">
-                        <Upload className="w-4 h-4 text-[#D4AF37]" />
-                        <span>آپلود عکس جدید با موبایل</span>
-                        <input 
-                          type="file" 
-                          accept="image/*" 
-                          className="hidden" 
-                          onChange={(e) => {
-                            if (e.target.files && e.target.files[0]) {
-                              const reader = new FileReader();
-                              reader.onload = (ev) => {
-                                setCustomImage(ev.target?.result as string);
-                                showToast('عکس شما با موفقیت بارگذاری شد');
-                              };
-                              reader.readAsDataURL(e.target.files[0]);
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-black text-[#FAF7F0] font-serif">عکس بگیر</h3>
+                    <p className="text-xs text-[#C5CCD8] leading-relaxed">
+                      از زیورآلات، انگشتر، گردنبند یا دستبند خود با گوشی موبایل در نور معمولی عکس بگیرید.
+                    </p>
                   </div>
-
-                  {/* Step 2: Lighting & Background Style */}
-                  <div className="space-y-3">
-                    <label className="block text-sm font-medium text-[#F9F6F0]">۲. انتخاب سبک پس‌زمینه و نورپردازی آتلیه‌ای</label>
-                    <select
-                      value={selectedStyle}
-                      onChange={(e) => setSelectedStyle(e.target.value)}
-                      className="w-full rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 px-4 py-3 text-sm text-[#F9F6F0] focus:outline-none focus:border-[#D4AF37]"
-                    >
-                      <option value="مخمل سیاه لوکس با نورپردازی آتلیه‌ای">مخمل سیاه لوکس با نورپردازی آتلیه‌ای (کلاسیک)</option>
-                      <option value="مرمر سفید مینیمال با نور طلایی ملایم">مرمر سفید مینیمال با نور طلایی ملایم (مدرن)</option>
-                      <option value="پس‌زمینه طبیعت و گل‌های ارکیده سفید">پس‌زمینه طبیعت و گل‌های ارکیده سفید (عروس و نامزدی)</option>
-                      <option value="استند چوب گردو و نور موضعی اسپات‌لایت">استند چوب گردو و نور موضعی اسپات‌لایت (مردانه و لوکس)</option>
-                    </select>
+                  <div className="pt-2 flex items-center gap-2 text-xs text-[#C9A24B] font-bold">
+                    <Camera className="w-4 h-4" />
+                    <span>آپلود آسان و سریع</span>
                   </div>
-
-                  {/* Step 3: Model & Showcase */}
-                  <div className="space-y-3">
-                    <label className="block text-sm font-medium text-[#F9F6F0]">۳. نحوه نمایش محصول (دست مدل / استند)</label>
-                    <select
-                      value={selectedModel}
-                      onChange={(e) => setSelectedModel(e.target.value)}
-                      className="w-full rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 px-4 py-3 text-sm text-[#F9F6F0] focus:outline-none focus:border-[#D4AF37]"
-                    >
-                      <option value="مدل حرفه‌ای دست (زنانه)">مدل حرفه‌ای دست (مناسب انگشتر و دستبند)</option>
-                      <option value="گردن‌آویز مدل با پوشش ابریشمی">گردن‌آویز روی مانکن مدل (مناسب سرویس و مدال)</option>
-                      <option value="نمایشگر لوکس تک‌محصولی روی استند چرمی">نمایشگر لوکس تک‌محصولی روی استند چرمی</option>
-                    </select>
-                  </div>
-
-                  {/* Generate Button */}
-                  <button
-                    disabled={isProcessing}
-                    onClick={handleGenerate}
-                    className="w-full py-4 rounded-xl bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] font-bold shadow-lg shadow-[#D4AF37]/30 transition-all flex items-center justify-center gap-3 disabled:opacity-50"
-                  >
-                    {isProcessing ? (
-                      <>
-                        <div className="w-5 h-5 border-2 border-[#1A1A1A] border-t-transparent rounded-full animate-spin" />
-                        <span>در حال پردازش هوش مصنوعی وهج…</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-5 h-5" />
-                        <span>ساخت فوری عکس آتلیه‌ای و ویدیو ریلز</span>
-                      </>
-                    )}
-                  </button>
                 </div>
 
-                {/* Output Preview Panel */}
-                <div className="lg:col-span-6 bg-[#1A1A1A]/90 rounded-2xl p-6 sm:p-8 border border-[#D4AF37]/30 shadow-xl space-y-6">
-                  <div className="flex items-center justify-between pb-4 border-b border-[#D4AF37]/20">
-                    <h3 className="text-lg font-bold text-[#F9F6F0] flex items-center gap-2">
-                      <Camera className="w-5 h-5 text-[#D4AF37]" />
-                      پیش‌نمایش خروجی هوش مصنوعی
-                    </h3>
-                    <span className="text-xs text-[#F9F6F0]/60">کیفیت ۴K • آماده دانلود</span>
+                {/* Step 2 */}
+                <div className="bg-[#1A2A42] border border-[#C9A24B]/30 rounded-2xl p-8 space-y-4 relative group hover:border-[#C9A24B] transition-all">
+                  <div className="w-12 h-12 rounded-xl bg-[#C9A24B]/20 text-[#0F1B2D] flex items-center justify-center font-black text-xl font-serif border border-[#C9A24B]/40">
+                    ۰۲
                   </div>
-
-                  {isProcessing ? (
-                    <div className="h-[380px] flex flex-col items-center justify-center space-y-4 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/20">
-                      <div className="w-12 h-12 border-4 border-[#D4AF37] border-t-transparent rounded-full animate-spin" />
-                      <p className="text-sm font-medium text-[#F9F6F0]">هوش مصنوعی وهج در حال روتوش و بازتاب نور طلا است...</p>
-                      <p className="text-xs text-[#F9F6F0]/50">بهینه‌سازی برای اینستاگرام و واتس‌اپ</p>
-                    </div>
-                  ) : generatedResult || products[0] ? (() => {
-                    const active = generatedResult || products[0];
-                    return (
-                      <div className="space-y-4">
-                        <div className="relative rounded-xl overflow-hidden border border-[#D4AF37]/40 aspect-[4/3] group">
-                          <img src={active.studioImageUrl} alt={active.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                          <div className="absolute top-3 end-3 px-3 py-1 rounded-full bg-[#1A1A1A]/90 backdrop-blur-md text-[#D4AF37] text-xs font-bold border border-[#D4AF37]/30">
-                            {active.carat} • {active.color}
-                          </div>
-                          <div className="absolute bottom-3 start-3 px-3 py-1.5 rounded-xl bg-[#1A1A1A]/90 backdrop-blur-md text-xs text-[#F9F6F0]">
-                            سبک: {selectedStyle}
-                          </div>
-                        </div>
-
-                        {/* Caption Box */}
-                        <div className="p-4 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/20 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-bold text-[#D4AF37] flex items-center gap-1.5">
-                              <Tag className="w-3.5 h-3.5" />
-                              کپشن هوشمند و هشتگ‌ها
-                            </span>
-                            <button
-                              onClick={() => handleCopyCaption(active.id, active.caption, active.hashtags)}
-                              className="px-3 py-1 rounded-lg bg-[#D4AF37] text-[#1A1A1A] text-xs font-bold hover:bg-[#D4AF37] transition-all flex items-center gap-1.5"
-                            >
-                              {copiedId === active.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                              {copiedId === active.id ? 'کپی شد!' : 'کپی کپشن'}
-                            </button>
-                          </div>
-                          <p className="text-xs text-[#F9F6F0]/90 whitespace-pre-line leading-relaxed max-h-28 overflow-y-auto">
-                            {active.caption}
-                          </p>
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {active.hashtags.map((tag, idx) => (
-                              <span key={idx} className="text-[10px] px-2 py-0.5 rounded bg-[#D4AF37]/15 text-[#1A1A1A]">
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Action buttons */}
-                        <div className="flex gap-3">
-                          <button 
-                            onClick={() => {
-                              showToast('عکس با کیفیت اصلی دانلود شد');
-                            }}
-                            className="flex-1 py-3 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 hover:bg-[#1A1A1A] text-[#F9F6F0] text-sm font-medium transition-all flex items-center justify-center gap-2"
-                          >
-                            <Download className="w-4 h-4 text-[#D4AF37]" />
-                            دانلود عکس ۴K
-                          </button>
-                          <button 
-                            onClick={() => {
-                              showToast('ویدیو ریلز اینستاگرام آماده اشتراک‌گذاری شد');
-                            }}
-                            className="flex-1 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] text-sm font-bold transition-all flex items-center justify-center gap-2"
-                          >
-                            <Video className="w-4 h-4 text-[#1A1A1A]" />
-                            دانلود ویدیو ریلز
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })() : null}
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-black text-[#FAF7F0] font-serif">سبک را انتخاب کن</h3>
+                    <p className="text-xs text-[#C5CCD8] leading-relaxed">
+                      از میان ده‌ها سبک نورپردازی لوکس، مینیمال، کلاسیک یا وینتیج، استودیوی دلخواه خود را برگزینید.
+                    </p>
+                  </div>
+                  <div className="pt-2 flex items-center gap-2 text-xs text-[#C9A24B] font-bold">
+                    <Sparkles className="w-4 h-4" />
+                    <span>هوش مصنوعی پیشرفته طلا</span>
+                  </div>
                 </div>
+
+                {/* Step 3 */}
+                <div className="bg-[#1A2A42] border border-[#C9A24B]/30 rounded-2xl p-8 space-y-4 relative group hover:border-[#C9A24B] transition-all">
+                  <div className="w-12 h-12 rounded-xl bg-[#C9A24B]/20 text-[#0F1B2D] flex items-center justify-center font-black text-xl font-serif border border-[#C9A24B]/40">
+                    ۰۳
+                  </div>
+                  <div className="space-y-2">
+                    <h3 className="text-xl font-black text-[#FAF7F0] font-serif">پست را تحویل بگیر</h3>
+                    <p className="text-xs text-[#C5CCD8] leading-relaxed">
+                      عکس آتلیه‌ای خیره‌کننده به‌همراه کپشن جذاب و هشتگ‌های تخصصی طلا آماده انتشار در اینستاگرام است.
+                    </p>
+                  </div>
+                  <div className="pt-2 flex items-center gap-2 text-xs text-[#C9A24B] font-bold">
+                    <Instagram className="w-4 h-4" />
+                    <span>آماده برای انتشار و فروش</span>
+                  </div>
+                </div>
+
               </div>
             </section>
 
-            {/* Target Audience Value Grid */}
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
-              <div className="text-center max-w-2xl mx-auto mb-12">
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#F9F6F0]">چرا گالری‌ها و طلافروشان «وهج» را انتخاب می‌کنند؟</h2>
-                <p className="text-sm text-[#F9F6F0]/70 mt-2">طراحی‌شده دقیق برای نیازهای صنفی طلا و جواهر در ایران</p>
-              </div>
-
-              <div className="grid md:grid-cols-3 gap-8">
-                <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/20 hover:border-[#D4AF37]/60 transition-all space-y-4">
-                  <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center text-[#1A1A1A]">
-                    <Sparkles className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-bold text-[#F9F6F0]">لافروشی‌های محلی</h3>
-                  <p className="text-sm text-[#F9F6F0]/70 leading-relaxed">
-                    بدون نیاز به بودجه سنگین عکاس و آتلیه. با گوشی موبایل عکس بگیرید و در آنی، ویترین دیجیتال خود را لوکس و پرمخاطب کنید.
-                  </p>
-                </div>
-
-                <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/20 hover:border-[#D4AF37]/60 transition-all space-y-4">
-                  <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center text-[#1A1A1A]">
-                    <Layers className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-bold text-[#F9F6F0]">گالری‌های بزرگ طلا</h3>
-                  <p className="text-sm text-[#F9F6F0]/70 leading-relaxed">
-                    حفظ هویت بصری یکپارچه برای صدها محصول. پردازش دسته‌جمعی، تقویم محتوای مناسبت‌ها و پنل مدیریت متمرکز شعب.
-                  </p>
-                </div>
-
-                <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/20 hover:border-[#D4AF37]/60 transition-all space-y-4">
-                  <div className="w-12 h-12 rounded-xl bg-[#D4AF37]/20 flex items-center justify-center text-[#1A1A1A]">
-                    <Crown className="w-6 h-6" />
-                  </div>
-                  <h3 className="text-lg font-bold text-[#F9F6F0]">طراحان جواهر دست‌ساز</h3>
-                  <p className="text-sm text-[#F9F6F0]/70 leading-relaxed">
-                    برجسته‌سازی جزئیات ظریف قلم‌زنی و مخراج‌کاری. معرفی هنر دست با زاویه‌های آتلیه‌ای که مشتری خاص را جذب می‌کند.
-                  </p>
-                </div>
-              </div>
-            </section>
           </div>
         )}
 
         {currentTab === 'gallery' && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#D4AF37]/20">
-              <div>
-                <h1 className="text-3xl font-bold text-[#F9F6F0]">گالری محصولات و خروجی‌های هوش مصنوعی</h1>
-                <p className="text-sm text-[#F9F6F0]/70 mt-1">مدیریت، دانلود و اشتراک‌گذاری عکس‌های آتلیه‌ای و ریلزهای ساخته‌شده</p>
-              </div>
-              <button 
-                onClick={() => handleTabChange('studio')}
-                className="px-6 py-3 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold hover:bg-[#D4AF37] transition-all flex items-center gap-2 self-start"
-              >
-                <Sparkles className="w-4 h-4" />
-                تولید محتوای جدید
-              </button>
+            <div className="text-center max-w-2xl mx-auto space-y-3">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1A2A42] border border-[#C9A24B]/30 text-[#C9A24B] text-xs font-bold">
+                <ImageIcon className="w-3.5 h-3.5" />
+                گالری خروجی‌های هوش مصنوعی
+              </span>
+              <h1 className="text-3xl font-black text-[#FAF7F0] font-serif">نمونه کارهای استودیوی وهج</h1>
+              <p className="text-sm text-[#C5CCD8]">مشاهده کیفیت رندر محصولات طلا و جواهر در سبک‌های مختلف.</p>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-8">
-              {products.map((item) => (
-                <div key={item.id} className="rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 overflow-hidden shadow-xl flex flex-col group">
-                  <div className="relative aspect-[4/3] overflow-hidden">
-                    <img src={item.studioImageUrl} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                    <div className="absolute top-3 end-3 px-3 py-1 rounded-full bg-[#1A1A1A]/90 backdrop-blur-md text-[#D4AF37] text-xs font-bold border border-[#D4AF37]/30">
-                      {item.carat} • {item.color}
-                    </div>
-                  </div>
-
-                  <div className="p-6 flex-1 flex flex-col justify-between space-y-4">
-                    <div>
-                      <h3 className="text-lg font-bold text-[#F9F6F0] mb-2">{item.title}</h3>
-                      <p className="text-xs text-[#F9F6F0]/75 line-clamp-3 leading-relaxed">
-                        {item.caption}
-                      </p>
-                    </div>
-
-                    <div className="space-y-3 pt-4 border-t border-[#D4AF37]/20">
-                      <div className="flex flex-wrap gap-1">
-                        {item.hashtags.slice(0, 3).map((tag, i) => (
-                          <span key={i} className="text-[10px] px-2 py-0.5 rounded bg-[#D4AF37]/15 text-[#1A1A1A]">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-
-                      <div className="flex gap-2">
-                        <button 
-                          onClick={() => handleCopyCaption(item.id, item.caption, item.hashtags)}
-                          className="flex-1 py-2.5 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 hover:bg-[#1A1A1A] text-[#F9F6F0] text-xs font-medium transition-all flex items-center justify-center gap-1.5"
-                        >
-                          {copiedId === item.id ? <Check className="w-3.5 h-3.5 text-[#D4AF37]" /> : <Copy className="w-3.5 h-3.5 text-[#D4AF37]" />}
-                          {copiedId === item.id ? 'کپی شد' : 'کپی کپشن'}
-                        </button>
-                        <button 
-                          onClick={() => showToast(`تصویر ${item.title} دانلود شد`)}
-                          className="px-4 py-2.5 rounded-xl bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] text-xs font-bold transition-all flex items-center justify-center gap-1.5"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          دانلود
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {currentTab === 'calendar' && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#D4AF37]/20">
-              <div>
-                <h1 className="text-3xl font-bold text-[#F9F6F0]">تقویم محتوایی و مناسبت‌های فروش طلا</h1>
-                <p className="text-sm text-[#F9F6F0]/70 mt-1">پیشنهاد هوشمند پست‌های اینستاگرام و مناسبت‌های ملی و مذهبی برای افزایش فروش گالری</p>
-              </div>
-              <button 
-                onClick={() => showToast('رویداد محتوایی جدید به تقویم اضافه شد')}
-                className="px-6 py-3 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold hover:bg-[#D4AF37] transition-all flex items-center gap-2 self-start"
-              >
-                <Calendar className="w-4 h-4" />
-                افزودن مناسبت سفارشی
-              </button>
-            </div>
-
-            <div className="grid gap-6">
-              {calendarEvents.map((ev) => (
-                <div key={ev.id} className="rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-lg">
-                  <div className="flex items-start gap-4">
-                    <div className="w-16 h-16 rounded-2xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex flex-col items-center justify-center text-[#1A1A1A] shrink-0">
-                      <span className="text-xs font-medium">موقعیت</span>
-                      <span className="text-lg font-bold">{ev.date.split('/')[2] || '۱۵'}</span>
-                    </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#D4AF37]/20 text-[#1A1A1A] font-semibold">{ev.occasion}</span>
-                        <span className="text-xs text-[#F9F6F0]/60">پلتفرم: {ev.platform}</span>
-                      </div>
-                      <h3 className="text-lg font-bold text-[#F9F6F0] pt-1">{ev.suggestedTitle}</h3>
-                      <p className="text-xs text-[#F9F6F0]/70">پیشنهاد هوش مصنوعی وهج: ساخت ریلز اختصاصی با مدل دست و کپشن تخفیف ویژه</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 w-full md:w-auto justify-end">
-                    <span className={`text-xs px-3 py-1 rounded-lg font-medium ${ev.status === 'scheduled' ? 'bg-[#D4AF37]/20 text-[#1A1A1A]' : 'bg-[#D4AF37]/20 text-[#1A1A1A]'}`}>
-                      {ev.status === 'scheduled' ? 'زمان‌بندی شده' : 'پیش‌نویس'}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {products.map((p) => (
+                <div key={p.id} className="bg-[#1A2A42] rounded-2xl border border-[#C9A24B]/30 overflow-hidden shadow-xl flex flex-col">
+                  <div className="relative aspect-square">
+                    <img src={p.studioImageUrl} alt={p.title} className="w-full h-full object-cover" />
+                    <span className="absolute top-3 right-3 bg-[#C9A24B] text-[#0F1B2D] px-2.5 py-1 rounded-lg text-xs font-bold">
+                      {p.carat} - {p.color}
                     </span>
-                    <button 
-                      onClick={() => handleTabChange('studio')}
-                      className="px-5 py-2.5 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold text-xs hover:bg-[#D4AF37] transition-all flex items-center gap-2"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      ساخت محتوای رویداد
-                    </button>
+                  </div>
+                  <div className="p-6 space-y-4 flex-grow flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-[#FAF7F0] font-serif">{p.title}</h3>
+                      <p className="text-xs text-[#C5CCD8] line-clamp-2">{p.caption}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 pt-2">
+                      {p.hashtags.map((tag, idx) => (
+                        <span key={idx} className="text-[10px] bg-[#0F1B2D] text-[#C9A24B] px-2 py-1 rounded-md border border-[#C9A24B]/20">
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -583,331 +452,202 @@ export default function App() {
         )}
 
         {currentTab === 'pricing' && (
+          <PricingPage 
+            currentUser={currentUser}
+            onOpenAuth={() => setAuthOpen(true)}
+            onPurchasePlan={handlePurchasePlan}
+          />
+        )}
+
+        {currentTab === 'organizations' && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
             <div className="text-center max-w-3xl mx-auto space-y-4">
-              <span className="text-[#D4AF37] text-xs font-bold uppercase tracking-wider">تعرفه‌ها و بسته‌های اشتراک وهج</span>
-              <h1 className="text-3xl sm:text-4xl font-bold text-[#F9F6F0]">سرمایه‌گذاری هوشمند برای رونق گالری طلا</h1>
-              <p className="text-[#F9F6F0]/70 text-sm">بسته متناسب با نیاز طلافروشی محلی، گالری زنجیره‌ای یا طراح جواهر دست‌ساز را انتخاب کنید.</p>
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1A2A42] border border-[#C9A24B]/40 text-[#C9A24B] text-xs font-bold">
+                خدمات سازمان‌ها و بنکداران عمده
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-black text-[#FAF7F0] font-serif">
+                راهکارهای سازمانی و اتوماسیون گروهی طلا
+              </h1>
+              <p className="text-sm sm:text-base text-[#C5CCD8] leading-relaxed">
+                ارائه زیرساخت اختصاصی هوش مصنوعی برای اتحادیه‌ها، بنکداران عمده و زنجیره‌های بزرگ طلافروشی.
+              </p>
             </div>
-
-            <div className="grid lg:grid-cols-3 gap-8 items-stretch">
-              {/* Basic */}
-              <div className="rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 p-8 flex flex-col justify-between space-y-6 relative">
-                <div className="space-y-4">
-                  <div className="inline-block px-3 py-1 rounded-full bg-[#D4AF37]/15 text-[#1A1A1A] text-xs font-semibold">طلافروشی‌های محلی</div>
-                  <h3 className="text-2xl font-bold text-[#F9F6F0]">بسته پایه (Starter)</h3>
-                  <div className="text-3xl font-extrabold text-[#D4AF37]">
-                    ۴۹۰,۰۰۰ <span className="text-sm font-normal text-[#F9F6F0]/70">تومان / ماهانه</span>
-                  </div>
-                  <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">مخصوص طلافروشی‌های محلی با نیاز روزانه به عکس آتلیه‌ای و کپشن اینستاگرام.</p>
-
-                  <ul className="space-y-3 pt-4 border-t border-[#D4AF37]/20 text-sm text-[#F9F6F0]/80">
-                    <li className="flex items-center gap-2">✓ ۵۰ عکس آتلیه‌ای هوش مصنوعی ماهانه</li>
-                    <li className="flex items-center gap-2">✓ تولید ۱۰ ویدیو ریلز کوتاه</li>
-                    <li className="flex items-center gap-2">✓ کپشن و هشتگ‌های پربازدید</li>
-                    <li className="flex items-center gap-2">✓ پشتیبانی واتس‌اپ</li>
-                  </ul>
-                </div>
-
-                <button 
-                  onClick={() => {
-                    const newSub: VahajSubscription = {
-                      id: 'sub_' + Date.now(),
-                      userEmail: user?.email || 'guest@vahaj.ai',
-                      userName: user?.name || 'مهمان گالری',
-                      planName: 'بسته پایه (Starter)',
-                      amount: 490000,
-                      currency: 'IRT',
-                      status: 'pending',
-                      created_at: new Date().toISOString()
-                    };
-                    const updated = [newSub, ...subscriptions];
-                    setSubscriptions(updated);
-                    localStorage.setItem('vahaj_subscriptions', JSON.stringify(updated));
-                    showToast('درخواست خرید پکیج پایه ثبت شد و در انتظار تأیید ادمین است');
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/50 text-[#F9F6F0] font-bold hover:bg-[#D4AF37] hover:text-[#1A1A1A] transition-all"
-                >
-                  ثبت درخواست خرید پکیج پایه
-                </button>
-              </div>
-
-              {/* Professional */}
-              <div className="rounded-2xl bg-[#1A1A1A] border-2 border-[#D4AF37] p-8 flex flex-col justify-between space-y-6 relative shadow-2xl scale-105">
-                <div className="absolute -top-4 start-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#D4AF37] text-[#1A1A1A] text-xs font-bold shadow-md">
-                  پیشنهاد ویژه گالری‌ها
-                </div>
-
-                <div className="space-y-4">
-                  <div className="inline-block px-3 py-1 rounded-full bg-[#D4AF37]/15 text-[#1A1A1A] text-xs font-semibold">گالری‌های طلا</div>
-                  <h3 className="text-2xl font-bold text-[#F9F6F0]">بسته حرفه‌ای (Pro)</h3>
-                  <div className="text-3xl font-extrabold text-[#D4AF37]">
-                    ۱,۲۹۰,۰۰۰ <span className="text-sm font-normal text-[#F9F6F0]/70">تومان / ماهانه</span>
-                  </div>
-                  <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">مناسب گالری‌های طلا با حجم بالای محصول و نیاز به هویت بصری یکپارچه.</p>
-
-                  <ul className="space-y-3 pt-4 border-t border-[#D4AF37]/20 text-sm text-[#F9F6F0]/90">
-                    <li className="flex items-center gap-2">✓ ۲۰۰ عکس آتلیه‌ای ۴K ماهانه</li>
-                    <li className="flex items-center gap-2">✓ ۴۰ ویدیو ریلز اینستاگرام حرفه‌ای</li>
-                    <li className="flex items-center gap-2">✓ دسترسی به تقویم محتوایی مناسبت‌ها</li>
-                    <li className="flex items-center gap-2">✓ انتخاب مدل دست و استند اختصاصی</li>
-                    <li className="flex items-center gap-2">✓ پشتیبانی اختصاصی تلفنی و چت</li>
-                  </ul>
-                </div>
-
-                <button 
-                  onClick={() => {
-                    const newSub: VahajSubscription = {
-                      id: 'sub_' + Date.now(),
-                      userEmail: user?.email || 'guest@vahaj.ai',
-                      userName: user?.name || 'مهمان گالری',
-                      planName: 'بسته حرفه‌ای (Pro)',
-                      amount: 1290000,
-                      currency: 'IRT',
-                      status: 'pending',
-                      created_at: new Date().toISOString()
-                    };
-                    const updated = [newSub, ...subscriptions];
-                    setSubscriptions(updated);
-                    localStorage.setItem('vahaj_subscriptions', JSON.stringify(updated));
-                    showToast('درخواست خرید پکیج حرفه‌ای ثبت شد و در انتظار تأیید ادمین است');
-                  }}
-                  className="w-full py-4 rounded-xl bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] font-bold shadow-lg shadow-[#D4AF37]/20 transition-all"
-                >
-                  ثبت درخواست خرید پکیج حرفه‌ای
-                </button>
-              </div>
-
-              {/* Enterprise */}
-              <div className="rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 p-8 flex flex-col justify-between space-y-6 relative">
-                <div className="space-y-4">
-                  <div className="inline-block px-3 py-1 rounded-full bg-[#D4AF37]/15 text-[#1A1A1A] text-xs font-semibold">برندها و طراحان خاص</div>
-                  <h3 className="text-2xl font-bold text-[#F9F6F0]">بسته سازمانی (Enterprise)</h3>
-                  <div className="text-3xl font-extrabold text-[#D4AF37]">
-                    ۲,۸۹۰,۰۰۰ <span className="text-sm font-normal text-[#F9F6F0]/70">تومان / ماهانه</span>
-                  </div>
-                  <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">برای برندهای طلا و جواهر لوکس با چندین شعبه و نیاز به هوش مصنوعی اختصاصی.</p>
-
-                  <ul className="space-y-3 pt-4 border-t border-[#D4AF37]/20 text-sm text-[#F9F6F0]/80">
-                    <li className="flex items-center gap-2">✓ عکس و ریلز نامحدود ماهانه</li>
-                    <li className="flex items-center gap-2">✓ آموزش مدل هوش مصنوعی اختصاصی برند</li>
-                    <li className="flex items-center gap-2">✓ پنل مدیریت چندکاربره برای شعب</li>
-                    <li className="flex items-center gap-2">✓ مدیر اکانت اختصاصی ۲۴/۷</li>
-                  </ul>
-                </div>
-
-                <button 
-                  onClick={() => {
-                    const newSub: VahajSubscription = {
-                      id: 'sub_' + Date.now(),
-                      userEmail: user?.email || 'guest@vahaj.ai',
-                      userName: user?.name || 'مهمان گالری',
-                      planName: 'بسته سازمانی (Enterprise)',
-                      amount: 2890000,
-                      currency: 'IRT',
-                      status: 'pending',
-                      created_at: new Date().toISOString()
-                    };
-                    const updated = [newSub, ...subscriptions];
-                    setSubscriptions(updated);
-                    localStorage.setItem('vahaj_subscriptions', JSON.stringify(updated));
-                    showToast('درخواست خرید پکیج سازمانی ثبت شد و در انتظار تأیید ادمین است');
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/50 text-[#F9F6F0] font-bold hover:bg-[#D4AF37] hover:text-[#1A1A1A] transition-all"
-                >
-                  ثبت درخواست خرید سازمانی
-                </button>
-              </div>
-            </div>
+            
+            <OrganizationServices business="استودیوی هوش مصنوعی طلا و جواهر وهج" />
+            <OrganizationRequestPanel />
           </div>
         )}
 
         {currentTab === 'support' && (
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-8">
             <div className="text-center space-y-3">
-              <span className="text-[#D4AF37] text-xs font-bold uppercase tracking-wider">پشتیبانی و راهنمایی وهج</span>
-              <h1 className="text-3xl font-bold text-[#F9F6F0]">پاسخ به سوالات متداول طلافروشان</h1>
-              <p className="text-sm text-[#F9F6F0]/70">تیم پشتیبانی تخصصی صنعت طلا و جواهر آماده پاسخگویی به شماست.</p>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#1A2A42] border border-[#C9A24B]/30 text-[#C9A24B] text-xs font-bold">
+                <Phone className="w-3.5 h-3.5" />
+                ارتباط با واحد پشتیبانی
+              </span>
+              <h1 className="text-3xl font-black text-[#FAF7F0] font-serif">پشتیبانی و راهنمایی گالری‌ها</h1>
+              <p className="text-sm text-[#C5CCD8]">تیم پشتیبانی وهج همواره آماده پاسخگویی به سوالات شماست.</p>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-6">
-              <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-3">
-                <h3 className="text-base font-bold text-[#F9F6F0]">آیا عکس‌های خروجی کیفیت لازم برای چاپ کاتالوگ را دارند؟</h3>
-                <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">بله، تمامی عکس‌های آتلیه‌ای با رزولوشن بالای ۴K و نورپردازی حرفه‌ای استاندارد طلافروشی‌ها خروجی داده می‌شوند.</p>
-              </div>
-              <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-3">
-                <h3 className="text-base font-bold text-[#F9F6F0]">نحوه ثبت‌نام و فعال‌سازی اشتراک چگونه است؟</h3>
-                <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">شما از طریق دکمه ورود با گوگل یا ثبت‌نام حساب خود را ایجاد می‌کنید و از صفحه تعرفه‌ها درخواست پکیج خود را ثبت می‌نمایید.</p>
-              </div>
-              <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-3">
-                <h3 className="text-base font-bold text-[#F9F6F0]">آیا ریلزها مستقیماً روی اینستاگرام قابل انتشار هستند؟</h3>
-                <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">بله، فرمت ویدیوها دقیقاً مطابق با استانداردهای ریلز اینستاگرام و واتس‌اپ با نسبت ۹:۱۶ تولید می‌شود.</p>
-              </div>
-              <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-3">
-                <h3 className="text-base font-bold text-[#F9F6F0]">چگونه با پشتیبانی تلفنی ارتباط برقرار کنیم؟</h3>
-                <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">از طریق پنل کاربری یا فرم تماس زیر می‌توانید درخواست خود را ثبت کنید تا کارشناسان ما در کمتر از ۱ ساعت تماس بگیرند.</p>
-              </div>
-            </div>
-
-            <div className="p-8 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/40 space-y-6">
-              <h3 className="text-xl font-bold text-[#F9F6F0]">ارسال تیکت پشتیبانی مستقیم</h3>
-              <form onSubmit={(e) => { e.preventDefault(); showToast('پیام شما با موفقیت ارسال شد. کارشناسان وهج به زودی تماس می‌گیرند.'); }} className="space-y-4">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <input type="text" placeholder="نام و نام خانوادگی / نام گالری" required className="rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 px-4 py-3 text-sm text-[#F9F6F0] focus:outline-none focus:border-[#D4AF37]" />
-                  <input type="text" placeholder="شماره تماس موبایل" required className="rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 px-4 py-3 text-sm text-[#F9F6F0] focus:outline-none focus:border-[#D4AF37]" />
+            <div className="bg-[#1A2A42] border border-[#C9A24B]/30 rounded-2xl p-8 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="p-6 rounded-xl bg-[#0F1B2D] border border-[#C9A24B]/20 space-y-3">
+                  <h3 className="text-lg font-bold text-[#FAF7F0] font-serif">تماس تلفنی مستقیم</h3>
+                  <p className="text-xs text-[#C5CCD8]">پاسخگویی در روزهای شنبه تا پنجشنبه از ساعت ۹ الی ۱۸</p>
+                  <p className="text-base font-bold text-[#C9A24B]" dir="ltr">۰۲۱-۸۸۸۸۹۹۰۰</p>
                 </div>
-                <textarea rows={4} placeholder="شرح سوال یا درخواست پشتیبانی..." required className="w-full rounded-xl bg-[#1A1A1A] border border-[#D4AF37]/40 p-4 text-sm text-[#F9F6F0] focus:outline-none focus:border-[#D4AF37]"></textarea>
-                <button type="submit" className="py-3.5 px-8 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold hover:bg-[#D4AF37] transition-all">
-                  ارسال پیام به پشتیبانی وهج
-                </button>
-              </form>
+
+                <div className="p-6 rounded-xl bg-[#0F1B2D] border border-[#C9A24B]/20 space-y-3">
+                  <h3 className="text-lg font-bold text-[#FAF7F0] font-serif">پشتیبانی تلگرام / واتساپ</h3>
+                  <p className="text-xs text-[#C5CCD8]">پشتیبانی آنلاین و فوری برای مسائل فنی عکاسی</p>
+                  <p className="text-base font-bold text-[#C9A24B]" dir="ltr">@VahajSupport_AI</p>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[#FAF7F0]/10 text-center">
+                <p className="text-xs text-[#C5CCD8]">
+                  نیاز به دمو یا مشاوره اختصاصی برای گالری خود دارید؟ با ما در تماس باشید.
+                </p>
+              </div>
             </div>
           </div>
         )}
 
-        {currentTab === 'admin' && (
+        {currentTab === 'studio' && (
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-            {user?.role !== 'owner' ? (
-              <div className="max-w-md mx-auto p-8 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/40 text-center space-y-6 shadow-2xl my-12">
-                <div className="w-16 h-16 rounded-full bg-[#D4AF37]/20 flex items-center justify-center text-[#1A1A1A] mx-auto">
-                  <Shield className="w-8 h-8" />
-                </div>
-                <h2 className="text-2xl font-bold text-[#F9F6F0]">ورود به پنل مدیریت ادمین وهج</h2>
-                <p className="text-xs text-[#F9F6F0]/70 leading-relaxed">
-                  این بخش مخصوص مالک و مدیر ارشد پلتفرم است. برای دسترسی به پنل مدیریت، با حساب کاربری مالک وارد شوید یا دکمه زیر را بزنید.
-                </p>
+            <div className="bg-[#1A2A42] border border-[#C9A24B]/30 rounded-2xl p-8 sm:p-12 text-center space-y-6 max-w-3xl mx-auto">
+              <div className="w-16 h-16 rounded-2xl bg-[#C9A24B]/20 text-[#0F1B2D] flex items-center justify-center mx-auto border border-[#C9A24B]/40">
+                <Sparkles className="w-8 h-8" />
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black text-[#FAF7F0] font-serif">استودیوی آنلاین هوش مصنوعی وهج</h1>
+              <p className="text-sm text-[#C5CCD8] leading-relaxed">
+                عکس محصول خود را آپلود کنید تا هوش مصنوعی وهج آن را به یک عکس آتلیه‌ای لوکس و ریلز اینستاگرام تبدیل کند.
+              </p>
+              <div className="pt-4 flex flex-col sm:flex-row justify-center gap-4">
                 <button 
-                  onClick={() => {
-                    const ownerUser: VahajUser = {
-                      id: 'owner_1',
-                      name: 'مدیر ارشد وهج (Owner)',
-                      email: 'owner@vahaj.ai',
-                      role: 'owner',
-                      status: 'active',
-                      profile: { shopName: 'دفتر مرکزی وهج', city: 'تهران', goal: 'مدیریت کل پلتفرم' }
-                    };
-                    setUser(ownerUser);
-                    localStorage.setItem('vahaj_current_user', JSON.stringify(ownerUser));
-                    showToast('با موفقیت به عنوان مالک سیستم وارد شدید');
-                  }}
-                  className="w-full py-3.5 rounded-xl bg-[#D4AF37] text-[#1A1A1A] font-bold hover:bg-[#D4AF37] transition-all"
+                  onClick={() => alert('بخش آپلود عکس در نسخه دمو فعال شد.')}
+                  className="px-6 py-3 rounded-xl bg-[#C9A24B] text-[#0F1B2D] font-bold text-sm shadow-md hover:bg-[#FAF7F0] transition-all flex items-center justify-center gap-2"
                 >
-                  ورود شبیه‌سازی‌شده به عنوان مالک (Owner)
+                  <Camera className="w-4 h-4" />
+                  آپلود عکس جدید طلا
+                </button>
+                <button 
+                  onClick={() => setCurrentTab('gallery')}
+                  className="px-6 py-3 rounded-xl bg-transparent text-[#FAF7F0] border border-[#C9A24B] font-bold text-sm hover:bg-[#C9A24B]/10 transition-all"
+                >
+                  مشاهده نمونه‌های آماده
                 </button>
               </div>
-            ) : (
-              <div className="space-y-8">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-[#D4AF37]/20">
-                  <div>
-                    <h1 className="text-3xl font-bold text-[#F9F6F0]">پنل مدیریت ارشد پلتفرم وهج</h1>
-                    <p className="text-sm text-[#F9F6F0]/70 mt-1">مدیریت درخواست‌های خرید اشتراک، کاربران و بررسی آمار سیستم</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="px-3.5 py-1.5 rounded-full bg-[#D4AF37]/20 text-[#1A1A1A] text-xs font-bold border border-[#D4AF37]/30">
-                      نقش: مالک (Owner)
-                    </span>
-                  </div>
-                </div>
-
-                {/* Metrics */}
-                <div className="grid sm:grid-cols-3 gap-6">
-                  <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-2">
-                    <div className="text-xs text-[#F9F6F0]/60">مجموع تولیدات هوش مصنوعی</div>
-                    <div className="text-3xl font-extrabold text-[#D4AF37]">۱,۴۵۰+</div>
-                    <div className="text-[10px] text-[#D4AF37]">۲۴٪ رشد نسبت به ماه گذشته</div>
-                  </div>
-                  <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-2">
-                    <div className="text-xs text-[#F9F6F0]/60">درخواست‌های اشتراک در انتظار</div>
-                    <div className="text-3xl font-extrabold text-[#D4AF37]">
-                      {subscriptions.filter(s => s.status === 'pending').length} مورد
-                    </div>
-                    <div className="text-[10px] text-[#D4AF37]">نیاز به بررسی و تأیید مالک</div>
-                  </div>
-                  <div className="p-6 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 space-y-2">
-                    <div className="text-xs text-[#F9F6F0]/60">درآمد کل ثبت‌شده</div>
-                    <div className="text-3xl font-extrabold text-[#D4AF37]">۱۸.۵ میلیون تومان</div>
-                    <div className="text-[10px] text-[#D4AF37]">تسویه حساب موفق</div>
-                  </div>
-                </div>
-
-                {/* Subscriptions Review Table */}
-                <div className="rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 overflow-hidden shadow-xl">
-                  <div className="p-6 border-b border-[#D4AF37]/20 flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-[#F9F6F0]">مدیریت و تأیید درخواست‌های خرید پکیج</h3>
-                    <span className="text-xs text-[#F9F6F0]/60">کل درخواست‌ها: {subscriptions.length}</span>
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-start text-sm">
-                      <thead className="bg-[#1A1A1A] text-[#F9F6F0]/70 text-xs border-b border-[#D4AF37]/20">
-                        <tr>
-                          <th className="p-4 text-start">کاربر / گالری</th>
-                          <th className="p-4 text-start">نام بسته</th>
-                          <th className="p-4 text-start">مبلغ (تومان)</th>
-                          <th className="p-4 text-start">وضعیت</th>
-                          <th className="p-4 text-start">عملیات مالک</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#D4AF37]/10">
-                        {subscriptions.map((sub) => (
-                          <tr key={sub.id} className="hover:bg-[#1A1A1A]/40 transition-all">
-                            <td className="p-4">
-                              <div className="font-bold text-[#F9F6F0]">{sub.userName}</div>
-                              <div className="text-xs text-[#F9F6F0]/60">{sub.userEmail}</div>
-                            </td>
-                            <td className="p-4 font-medium text-[#D4AF37]">{sub.planName}</td>
-                            <td className="p-4 font-bold">{(sub.amount ?? 0).toLocaleString()} تومان</td>
-                            <td className="p-4">
-                              <span className={`inline-block px-3 py-1 rounded-full text-xs font-semibold ${sub.status === 'approved' ? 'bg-[#D4AF37]/20 text-[#1A1A1A]' : sub.status === 'rejected' ? 'bg-[#D4AF37]/20 text-[#1A1A1A]' : 'bg-[#D4AF37]/20 text-[#1A1A1A]'}`}>
-                                {sub.status === 'approved' ? 'تأییدشده' : sub.status === 'rejected' ? 'ردشده' : 'در انتظار تأیید'}
-                              </span>
-                            </td>
-                            <td className="p-4 flex items-center gap-2">
-                              {sub.status === 'pending' && (
-                                <>
-                                  <button 
-                                    onClick={() => {
-                                      const updated = subscriptions.map(s => s.id === sub.id ? { ...s, status: 'approved' as const } : s);
-                                      setSubscriptions(updated);
-                                      localStorage.setItem('vahaj_subscriptions', JSON.stringify(updated));
-                                      showToast('درخواست خرید اشتراک تأیید شد');
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] text-xs font-bold transition-all"
-                                  >
-                                    تأیید
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      const updated = subscriptions.map(s => s.id === sub.id ? { ...s, status: 'rejected' as const } : s);
-                                      setSubscriptions(updated);
-                                      localStorage.setItem('vahaj_subscriptions', JSON.stringify(updated));
-                                      showToast('درخواست خرید رد شد');
-                                    }}
-                                    className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37] text-[#1A1A1A] text-xs font-bold transition-all"
-                                  >
-                                    رد
-                                  </button>
-                                </>
-                              )}
-                              {sub.status !== 'pending' && (
-                                <span className="text-xs text-[#F9F6F0]/50">بررسی شده</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-            )}
+            </div>
           </div>
         )}
       </main>
 
-      {/* Footer */}
-      <Footer setCurrentTab={handleTabChange} />
+      {/* FOOTER */}
+      <Footer setCurrentTab={setCurrentTab} />
+
+      {/* AUTH MODAL */}
+      {authOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#1A2A42] border border-[#C9A24B]/40 rounded-2xl w-full max-w-md p-6 sm:p-8 space-y-6 relative shadow-2xl animate-in zoom-in-95 duration-200">
+            <button 
+              onClick={() => setAuthOpen(false)}
+              className="absolute top-4 left-4 p-2 text-[#C5CCD8] hover:text-[#FAF7F0]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-xl bg-[#C9A24B] text-[#0F1B2D] font-bold text-2xl font-serif mx-auto flex items-center justify-center">
+                و
+              </div>
+              <h2 className="text-xl font-bold text-[#FAF7F0] font-serif">ورود یا ثبت‌نام در وهج</h2>
+              <p className="text-xs text-[#C5CCD8]">دسترسی سریع به استودیوی هوش مصنوعی و امکانات پیشرفته گالری</p>
+            </div>
+
+            <div className="space-y-4">
+              <button 
+                onClick={async () => {
+                  try {
+                    await auth.loginWithGoogle();
+                    await checkAuth();
+                    setAuthOpen(false);
+                  } catch (e: any) {
+                    alert(e?.message || 'خطا در ورود با گوگل');
+                  }
+                }}
+                className="w-full py-3 rounded-xl bg-white text-[#1A2A42] border border-[#C9A24B] font-medium text-xs flex items-center justify-center gap-3 shadow-sm hover:bg-gray-50 transition-colors"
+              >
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path fill="#FAF7F0" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#1A2A42" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#C5CCD8" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#C5CCD8" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+                ورود با گوگل
+              </button>
+
+              <div className="flex items-center gap-4 text-xs text-[#C5CCD8] uppercase my-2">
+                <div className="flex-grow border-t border-[#FAF7F0]/10"></div>
+                <span>یا</span>
+                <div className="flex-grow border-t border-[#FAF7F0]/10"></div>
+              </div>
+
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.currentTarget);
+                const email = formData.get('email') as string;
+                const password = formData.get('password') as string;
+                try {
+                  await auth.login({ email, password });
+                  await checkAuth();
+                  setAuthOpen(false);
+                } catch (err: any) {
+                  alert(err?.message || 'خطا در ورود');
+                }
+              }} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#FAF7F0]">ایمیل</label>
+                  <input 
+                    name="email" 
+                    type="email" 
+                    required 
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#0F1B2D] border border-[#C9A24B]/30 text-[#FAF7F0] text-xs focus:outline-none focus:border-[#C9A24B]" 
+                    placeholder="info@gallery.ir"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#FAF7F0]">گذرواژه</label>
+                  <input 
+                    name="password" 
+                    type="password" 
+                    required 
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#0F1B2D] border border-[#C9A24B]/30 text-[#FAF7F0] text-xs focus:outline-none focus:border-[#C9A24B]" 
+                    placeholder="••••••••"
+                  />
+                </div>
+                <button 
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-[#C9A24B] text-[#0F1B2D] font-bold text-xs shadow-md hover:bg-[#FAF7F0] transition-all"
+                >
+                  ورود به حساب کاربری
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN / OWNER MODAL */}
+      {adminOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#1A2A42] border border-[#C9A24B]/40 rounded-2xl w-full max-w-4xl p-6 sm:p-8 space-y-6 relative shadow-2xl max-h-[90vh] overflow-y-auto">
+            <button 
+              onClick={() => setAdminOpen(false)}
+              className="absolute top-4 left-4 p-2 text-[#C5CCD8] hover:text-[#FAF7F0]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      )}
+
     <SorkhAccountCenter login={true} admin={true} />
 </div>
   );
 }
+export default App;

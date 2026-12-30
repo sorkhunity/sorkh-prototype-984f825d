@@ -1,3 +1,27 @@
+export interface SubscriptionRecord {
+  id: string;
+  buyer: string;
+  buyer_email: string;
+  planId: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  status: string;
+  note?: string;
+  created_at: string;
+}
+
+export interface ContentRecord {
+  id: string;
+  kind: string;
+  title: string;
+  body: string;
+  mediaPath?: string;
+  mediaUrl?: string;
+  status: string;
+  created_at: string;
+}
+
 // Global simulated DB and Auth for Vahaj AI
 class MemoryDB {
   private stores: Record<string, any[]> = {};

@@ -1,4 +1,4 @@
-import { VahajProduct, VahajSubscription, VahajCalendarEvent, VahajUser, VahajContentItem } from '../types';
+import { VahajProduct, VahajSubscription, VahajCalendarEvent, VahajUser } from '../types';
 
 export const INITIAL_PRODUCTS: VahajProduct[] = [
   {
