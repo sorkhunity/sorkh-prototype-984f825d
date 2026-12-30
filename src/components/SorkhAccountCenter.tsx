@@ -288,5 +288,3 @@ export default function SorkhAccountCenter({ login = true, admin = true }: Props
   if (view === "admin") return <AdminPanel onClose={() => window.location.reload()} />;
   return <AuthDialog start={view === "register" ? "register" : "login"} ownerOnly={view === "owner"} onClose={() => setView("closed")} onOwner={() => setView("admin")} />;
 }
-
-export { SorkhAccountCenter };
