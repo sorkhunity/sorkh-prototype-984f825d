@@ -10,7 +10,7 @@ type Db = { list: (name: string, query?: object) => Promise<any[]>; insert: (nam
 function db() { const host = window as unknown as { db?: Db; organizationServicesBridge?: boolean }; if (!host.db || !host.organizationServicesBridge) throw new Error("ثبت درخواست در این نمایش در دسترس نیست؛ لینک منتشرشدهٔ SaaS را باز کنید."); return host.db; }
 const labels: Record<string, string> = { pending: "در انتظار تأیید مدیر", approved: "تأیید شد؛ در حال انجام", delivered: "خدمات آماده است", rejected: "درخواست تأیید نشد", expired: "مهلت بررسی به پایان رسید" };
 
-export function OrganizationRequestPanel({ categoryId, organizationId }: { categoryId: string; organizationId: string }) {
+export function OrganizationRequestPanel({ categoryId = "", organizationId = "" }: { categoryId?: string; organizationId?: string }) {
   const category = ORGANIZATION_CATEGORIES.find((item) => item.id === categoryId);
   const [services, setServices] = useState<string[]>([]);
   const [name, setName] = useState(""); const [contact, setContact] = useState("");
@@ -102,3 +102,5 @@ function RequestDetails({ row = {} }:{row:Request}) {
     {error&&<p role="alert">{error}</p>}
   </section>;
 }
+
+export { OrganizationRequestPanel as OrganizationRequestForm };
