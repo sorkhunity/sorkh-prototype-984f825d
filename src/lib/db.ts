@@ -1,300 +1,154 @@
-export interface SubscriptionRecord {
-  id: string;
-  buyer: string;
-  buyer_email: string;
-  planId: string;
-  planName: string;
-  amount: number;
-  currency: string;
-  status: string;
-  note?: string;
-  created_at: string;
+// Refactored database client (under 200 lines)
+export interface QueryOpts {
+  limit?: number;
+  offset?: number;
+  where?: Record<string, any>;
+  search?: { q: string; fields: string[] };
+  order?: { field: string; dir: "asc" | "desc" };
 }
 
-export interface ContentRecord {
-  id: string;
-  kind: string;
-  title: string;
-  body: string;
-  mediaPath?: string;
-  mediaUrl?: string;
-  status: string;
-  created_at: string;
-}
-
-// Global simulated DB and Auth for Vahaj AI
-class MemoryDB {
-  private stores: Record<string, any[]> = {};
-  private listeners: Record<string, Array<() => void>> = {};
+class Database {
+  private store: Map<string, any[]> = new Map();
+  private listeners: Map<string, Set<Function>> = new Map();
 
   constructor() {
-    this.stores = {
-      products: [],
-      calendar: [],
-      subscriptions: [],
-      content: [],
-      users: [],
-      purchases: []
-    };
+    this.initDefaultData();
   }
 
-  async list(collection: string, opts?: { where?: Record<string, any>; order?: { field: string; dir: 'asc' | 'desc' } }): Promise<any[]> {
-    const items = this.stores[collection] || [];
-    let result = [...items];
-    if (opts?.where) {
-      result = result.filter(item => {
-        return Object.entries(opts.where!).every(([k, v]) => item[k] === v);
-      });
+  private initDefaultData() {
+    try {
+      const saved = localStorage.getItem("vahaj_db_store_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        for (const [k, v] of Object.entries(parsed)) {
+          this.store.set(k, v as any[]);
+        }
+        return;
+      }
+    } catch {}
+
+    // Seed default products
+    this.store.set("products", [
+      { id: "prod_1", title: "مجموعه میزهای مدیریتی ارگونومیک", carat: "چوب طبیعی", color: "گردویی", rawImageUrl: "/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg", studioImageUrl: "/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg", caption: "طراحی مدرن و ارگونومیک برای افزایش بهره‌وری تیم در محیط‌های کاری حرفه‌ای.", hashtags: ["ارگونومیک", "میز_مدیریتی", "مبلمان_اداری"], created_at: new Date().toISOString() },
+      { id: "prod_2", title: "پارتیشن آکوستیک و تفکیک فضا", carat: "MDF و شیشه", color: "خاکستری", rawImageUrl: "/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg", studioImageUrl: "/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg", caption: "ایجاد حریم خصوصی صوتی و بصری برای تمرکز بیشتر در دفاتر اشتراکی.", hashtags: ["پارتیشن", "آکوستیک", "دفتر_کار"], created_at: new Date().toISOString() }
+    ]);
+    this.store.set("content", [
+      { id: "cont_1", kind: "text", title: "راهنمای چیدمان فضای کار پویا", body: "طراحی دکوراسیون داخلی اداری تاثیر مستقیمی بر خلاقیت و روحیه تیم دارد.", status: "published", created_at: new Date().toISOString() }
+    ]);
+    this.persist();
+  }
+
+  private persist() {
+    try {
+      const obj: Record<string, any[]> = {};
+      this.store.forEach((v, k) => { obj[k] = v; });
+      localStorage.setItem("vahaj_db_store_v1", JSON.stringify(obj));
+    } catch {}
+  }
+
+  private notify(collection: string) {
+    const set = this.listeners.get(collection);
+    if (set) {
+      set.forEach(cb => cb());
     }
-    if (opts?.order) {
-      const { field, dir } = opts.order;
-      result.sort((a, b) => {
-        if (a[field] < b[field]) return dir === 'asc' ? -1 : 1;
-        if (a[field] > b[field]) return dir === 'asc' ? 1 : -1;
-        return 0;
-      });
+  }
+
+  async list(collection: string, opts?: { limit?: number; offset?: number }): Promise<any[]> {
+    const items = this.store.get(collection) || [];
+    let result = [...items].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+    if (opts?.offset) {
+      result = result.slice(opts.offset);
+    }
+    if (opts?.limit) {
+      result = result.slice(0, opts.limit);
     }
     return result;
   }
 
-  async query(collection: string, opts?: any): Promise<{ rows: any[]; total: number }> {
-    const rows = await this.list(collection, opts);
-    return { rows, total: rows.length };
+  async query(collection: string, opts: QueryOpts = {}): Promise<{ rows: any[]; total: number; limit: number; offset: number }> {
+    let items = this.store.get(collection) || [];
+    if (opts.where) {
+      items = items.filter(item => {
+        for (const [k, v] of Object.entries(opts.where || {})) {
+          if (item[k] !== v) return false;
+        }
+        return true;
+      });
+    }
+    if (opts.search && opts.search.q) {
+      const q = opts.search.q.toLowerCase().trim();
+      const fields = opts.search.fields || [];
+      items = items.filter(item => {
+        return fields.some(f => String(item[f] || "").toLowerCase().includes(q));
+      });
+    }
+    const total = items.length;
+    items.sort((a, b) => {
+      const field = opts.order?.field || "created_at";
+      const dir = opts.order?.dir === "asc" ? 1 : -1;
+      return (new Date(a[field] || 0).getTime() - new Date(b[field] || 0).getTime()) * dir;
+    });
+
+    const limit = opts.limit || 50;
+    const offset = opts.offset || 0;
+    const rows = items.slice(offset, offset + limit);
+    return { rows, total, limit, offset };
   }
 
   async get(collection: string, id: string): Promise<any | null> {
-    const items = this.stores[collection] || [];
-    return items.find(item => item.id === id) || null;
+    const items = this.store.get(collection) || [];
+    return items.find(i => i.id === id) || null;
   }
 
   async insert(collection: string, data: any): Promise<any> {
-    if (!this.stores[collection]) this.stores[collection] = [];
-    const newItem = {
-      id: 'id_' + Math.random().toString(36).substr(2, 9),
+    const items = this.store.get(collection) || [];
+    const item = {
+      id: collection.slice(0, 3) + "_" + Math.random().toString(36).substr(2, 9),
+      ...data,
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      ...data
+      updated_at: new Date().toISOString()
     };
-    this.stores[collection].push(newItem);
+    items.unshift(item);
+    this.store.set(collection, items);
+    this.persist();
     this.notify(collection);
-    return newItem;
+    return item;
   }
 
   async update(collection: string, id: string, patch: any): Promise<any> {
-    const items = this.stores[collection] || [];
-    const index = items.findIndex(item => item.id === id);
-    if (index === -1) throw new Error('Not found');
+    const items = this.store.get(collection) || [];
+    const index = items.findIndex(i => i.id === id);
+    if (index === -1) throw new Error("Item not found");
     const updated = {
       ...items[index],
       ...patch,
       updated_at: new Date().toISOString()
     };
     items[index] = updated;
+    this.store.set(collection, items);
+    this.persist();
     this.notify(collection);
     return updated;
   }
 
-  async remove(collection: string, id: string): Promise<void> {
-    const items = this.stores[collection] || [];
-    this.stores[collection] = items.filter(item => item.id !== id);
+  async remove(collection: string, id: string): Promise<boolean> {
+    const items = this.store.get(collection) || [];
+    const filtered = items.filter(i => i.id !== id);
+    this.store.set(collection, filtered);
+    this.persist();
     this.notify(collection);
+    return true;
   }
 
-  subscribe(collection: string, cb: () => void): () => void {
-    if (!this.listeners[collection]) this.listeners[collection] = [];
-    this.listeners[collection].push(cb);
+  subscribe(collection: string, cb: Function): () => void {
+    if (!this.listeners.has(collection)) {
+      this.listeners.set(collection, new Set());
+    }
+    this.listeners.get(collection)!.add(cb);
     return () => {
-      this.listeners[collection] = (this.listeners[collection] || []).filter(fn => fn !== cb);
+      this.listeners.get(collection)?.delete(cb);
     };
-  }
-
-  private notify(collection: string) {
-    (this.listeners[collection] || []).forEach(cb => cb());
   }
 }
 
-export const db = new MemoryDB();
-
-// Mock Auth manager
-class MockAuth {
-  private currentUser: any = {
-    id: 'user_owner_1',
-    name: 'مدیر اصلی وهج',
-    email: 'owner@vahaj.ai',
-    role: 'owner',
-    status: 'active',
-    plan: { id: 'enterprise', name: 'اشتراک سازمانی وی‌آی‌پی', status: 'approved', updated_at: new Date().toISOString() },
-    profile: { shop: 'گالری لوکس طلا و جواهر تهران' },
-    created_at: new Date().toISOString()
-  };
-
-  private usersList: any[] = [
-    {
-      id: 'user_owner_1',
-      name: 'مدیر اصلی وهج',
-      email: 'owner@vahaj.ai',
-      role: 'owner',
-      status: 'active',
-      plan: { id: 'enterprise', name: 'اشتراک سازمانی وی‌آی‌پی', status: 'approved', updated_at: new Date().toISOString() },
-      profile: { shop: 'گالری لوکس طلا' },
-      created_at: new Date().toISOString()
-    },
-    {
-      id: 'user_member_2',
-      name: 'سارا ناصری',
-      email: 'sara@jewelry.ir',
-      role: 'member',
-      status: 'active',
-      plan: { id: 'pro', name: 'بسته حرفه‌ای گالری‌ها', status: 'approved', updated_at: new Date().toISOString() },
-      profile: { shop: 'گالری طلای نگین' },
-      created_at: new Date().toISOString()
-    }
-  ];
-
-  private purchasesList: any[] = [
-    {
-      id: 'pur_1',
-      buyer: 'سارا ناصری',
-      buyer_email: 'sara@jewelry.ir',
-      planId: 'pro',
-      planName: 'بسته حرفه‌ای گالری‌ها',
-      amount: 4900000,
-      currency: 'IRT',
-      status: 'approved',
-      created_at: new Date().toISOString()
-    }
-  ];
-
-  async me() {
-    return {
-      actorId: this.currentUser?.id || null,
-      role: this.currentUser?.role || 'visitor',
-      user: this.currentUser
-    };
-  }
-
-  async login(credentials: { email: string; password?: string }) {
-    if (credentials.email === 'owner@vahaj.ai') {
-      this.currentUser = this.usersList.find(u => u.role === 'owner') || this.currentUser;
-    } else {
-      let found = this.usersList.find(u => u.email === credentials.email);
-      if (!found) {
-        found = {
-          id: 'user_' + Math.random().toString(36).substr(2, 9),
-          name: credentials.email.split('@')[0],
-          email: credentials.email,
-          role: 'member',
-          status: 'active',
-          profile: { shop: 'طلافروشی محلی' },
-          created_at: new Date().toISOString()
-        };
-        this.usersList.push(found);
-      }
-      this.currentUser = found;
-    }
-    return { user: this.currentUser };
-  }
-
-  async loginWithGoogle() {
-    this.currentUser = this.usersList[0]; // Owner for demo simplicity
-    return { user: this.currentUser };
-  }
-
-  async logout() {
-    this.currentUser = null;
-    return { success: true };
-  }
-
-  async register(data: { name: string; email: string; password?: string; profile?: any }) {
-    const newUser = {
-      id: 'user_' + Math.random().toString(36).substr(2, 9),
-      name: data.name,
-      email: data.email,
-      role: 'member',
-      status: 'active',
-      profile: data.profile || {},
-      created_at: new Date().toISOString()
-    };
-    this.usersList.push(newUser);
-    this.currentUser = newUser;
-    return { user: newUser };
-  }
-
-  async updateProfile(patch: { name?: string; profile?: any }) {
-    if (!this.currentUser) throw new Error('Not signed in');
-    this.currentUser = { ...this.currentUser, ...patch };
-    return { user: this.currentUser };
-  }
-
-  async purchasePlan(data: { planId: string; planName: string; amount: number; currency: string }) {
-    const purchase = {
-      id: 'pur_' + Math.random().toString(36).substr(2, 9),
-      buyer: this.currentUser?.name || 'کاربر مهمان',
-      buyer_email: this.currentUser?.email || '',
-      planId: data.planId,
-      planName: data.planName,
-      amount: data.amount,
-      currency: data.currency,
-      status: 'pending',
-      created_at: new Date().toISOString()
-    };
-    this.purchasesList.push(purchase);
-    if (this.currentUser) {
-      this.currentUser.plan = { id: data.planId, name: data.planName, status: 'pending', updated_at: new Date().toISOString() };
-    }
-    return purchase;
-  }
-
-  async listPurchases() {
-    return this.purchasesList;
-  }
-
-  async listUsers(search?: string) {
-    if (!search) return this.usersList;
-    const q = search.toLowerCase();
-    return this.usersList.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q));
-  }
-
-  async setUserStatus(userId: string, status: string) {
-    const u = this.usersList.find(item => item.id === userId);
-    if (u) u.status = status;
-    return { success: true };
-  }
-
-  async reviewPurchase(purchaseId: string, status: string, note?: string) {
-    const p = this.purchasesList.find(item => item.id === purchaseId);
-    if (p) {
-      p.status = status;
-      p.note = note;
-    }
-    return { success: true };
-  }
-
-  async listContent() {
-    return await db.list('content');
-  }
-
-  async saveContent(data: any) {
-    return await db.insert('content', data);
-  }
-
-  async deleteContent(id: string) {
-    return await db.remove('content', id);
-  }
-
-  async uploadMedia(file: any) {
-  return {
-  path: 'media_sample.jpg',
-  kind: 'image',
-  url: file?.name ? URL.createObjectURL(file) : '/__l5e/assets-v1/37676bb5-fabf-42e6-97a0-a98cdbd1de16/prototype-workplace.jpg',
-  name: file?.name || 'sample.jpg',
-  size: file?.size || 1024,
-  mimeType: file?.type || 'image/jpeg'
-  };
-  }
-}
-
-export const auth = new MockAuth();
-
-(window as any).db = db;
-(window as any).auth = auth;
+export const db = new Database();
